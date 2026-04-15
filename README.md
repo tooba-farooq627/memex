@@ -163,7 +163,7 @@ Most developers working on private repos won't send their code to a third-party 
 
 ```bash
 git clone https://github.com/tooba-farooq627/memex
-cd memex-cli
+cd memex
 
 python -m venv .venv
 source .venv/bin/activate
