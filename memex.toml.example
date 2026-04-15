@@ -1,0 +1,26 @@
+[memex]
+# Which LLM provider to use for analysis
+# Options: anthropic, openai, ollama, gemini
+provider = "anthropic"
+model = "claude-sonnet-4-20250514"
+
+[memex.embeddings]
+# Use "local" for no API key required (recommended for private repos)
+# Use "openai" for higher accuracy (requires OPENAI_API_KEY)
+backend = "local"
+local_model = "all-MiniLM-L6-v2"
+
+[memex.scan]
+# Files/folders to skip during scanning
+ignore = ["node_modules", ".git", "dist", "build", "__pycache__", ".venv"]
+# How many git commits to read back for history analysis
+git_history_depth = 200
+# Min file size in bytes — tiny files are skipped
+min_file_size = 100
+
+[memex.output]
+# Where to write the generated context files (relative to project root)
+claude_md_path = "CLAUDE.md"
+agents_md_path = "AGENTS.md"
+# Max tokens in generated CLAUDE.md (keeps it inside AI context windows)
+max_context_tokens = 4000

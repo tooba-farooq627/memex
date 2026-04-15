@@ -1,0 +1,189 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Package metadata
+# ─────────────────────────────────────────────────────────────────────────────
+[project]
+name = "memex"          # PyPI name — "memex" is already taken
+version = "0.1.0"
+description = "Give your AI coding tools long-term project memory"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+
+authors = [
+  { name = "Tooba" }
+]
+
+keywords = [
+  "ai", "llm", "developer-tools", "claude", "memory",
+  "codebase", "context", "cursor", "copilot"
+]
+
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Topic :: Utilities",
+]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Runtime dependencies
+# Each dep has a comment explaining WHY it's here.
+# ─────────────────────────────────────────────────────────────────────────────
+dependencies = [
+  # CLI framework — Typer wraps Click, gives us typed commands + auto --help
+  "typer[all]>=0.12",
+
+  # Terminal output — colored text, progress spinners, tables
+  "rich>=13.0",
+
+  # Config validation — Pydantic v2 for memex.toml parsing
+  "pydantic>=2.0",
+
+  # Vector database — local-first storage for memory records
+  "chromadb>=1.0",
+
+  # Local embeddings — runs entirely on-device, no API key required
+  "sentence-transformers>=3.0",
+
+  # Git history reading — parse commits, blame, diffs cleanly
+  "gitpython>=3.1",
+
+  # File system watching — cross-platform file change events
+  "watchdog>=4.0",
+
+  # Multi-provider LLM routing — one API for Claude/GPT/Ollama/Gemini
+  "litellm>=1.40",
+
+  # Jinja2 for markdown templates
+  "jinja2>=3.1",
+]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Optional dependencies
+# Install with: pip install memex-cli[dev] or pip install memex-cli[openai]
+# ─────────────────────────────────────────────────────────────────────────────
+[project.optional-dependencies]
+
+# OpenAI embeddings backend (optional — local embeddings work fine without this)
+openai = [
+  "openai>=1.30",
+]
+
+# Development tools — linting, testing, type checking
+dev = [
+  # Test runner
+  "pytest>=8.0",
+  # Coverage reporting
+  "pytest-cov>=5.0",
+  # Async test support (for future async features)
+  "pytest-asyncio>=0.23",
+  # Mock HTTP calls for LLM tests
+  "respx>=0.21",
+  # Fast Python linter + formatter (replaces flake8 + isort + black)
+  "ruff>=0.4",
+  # Static type checker
+  "mypy>=1.10",
+  # Type stubs for better mypy coverage
+  "types-jinja2",
+]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CLI entry point
+# This is what registers the `memex` terminal command when installed.
+# After `pip install memex-cli`, users can type `memex` anywhere.
+# ─────────────────────────────────────────────────────────────────────────────
+[project.scripts]
+memex = "memex.cli:main"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Project links (shown on PyPI)
+# ─────────────────────────────────────────────────────────────────────────────
+[project.urls]
+Homepage = "https://github.com/tooba-farooq627/memex"
+Repository = "https://github.com/tooba-farooq627/memex"
+"Bug Tracker" = "https://github.com/tooba-farooq627/memex/issues"
+Documentation = "https://github.com/tooba-farooq627/memex#readme"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Pytest configuration
+# ─────────────────────────────────────────────────────────────────────────────
+[tool.pytest.ini_options]
+# Test discovery: look in tests/ directory
+testpaths = ["tests"]
+
+# Show test names and extra info
+addopts = "-v --tb=short"
+
+# Markers we use in tests — avoids "unknown mark" warnings
+markers = [
+  "slow: marks tests as slow (deselect with '-m not slow')",
+  "integration: marks tests as integration tests",
+  "unit: marks tests as unit tests",
+]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Coverage configuration (used with pytest-cov)
+# ─────────────────────────────────────────────────────────────────────────────
+[tool.coverage.run]
+source = ["memex"]
+omit = [
+  "tests/*",
+  "memex/__init__.py",   # Just metadata, nothing to test
+  "*/__init__.py",
+]
+
+[tool.coverage.report]
+# Fail the CI build if coverage drops below 80%
+fail_under = 80
+show_missing = true
+skip_covered = false
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Ruff linter + formatter configuration
+# Ruff is a single tool that replaces: flake8, isort, pyupgrade, and black
+# ─────────────────────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes (unused imports, etc.)
+  "I",    # isort (import ordering)
+  "UP",   # pyupgrade (use modern Python syntax)
+  "B",    # flake8-bugbear (likely bugs)
+  "SIM",  # flake8-simplify (simplification suggestions)
+]
+ignore = [
+  "E501",   # Line too long — ruff format handles this
+  "B008",   # Function calls in default args — Typer requires this
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["memex"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Mypy type checker configuration
+# ─────────────────────────────────────────────────────────────────────────────
+[tool.mypy]
+python_version = "3.11"
+strict = false         # Start lenient, tighten over time as the codebase matures
+warn_return_any = true
+warn_unused_ignores = true
+ignore_missing_imports = true   # Many deps don't have stubs yet
+[tool.hatch.build.targets.wheel]
+packages = ["memex"]

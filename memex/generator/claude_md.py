@@ -1,0 +1,204 @@
+"""
+memex/generator/claude_md.py — CLAUDE.md Generator
+====================================================
+Queries the memory store and renders it into a CLAUDE.md file.
+
+WHAT IS CLAUDE.md:
+    A special file that Anthropic's Claude Code and Cursor automatically
+    read before every conversation. Placing project context here means
+    the AI starts every session already knowing your architecture,
+    past bugs, and key decisions.
+
+    See: https://docs.anthropic.com/claude/docs/claude-md
+
+WHAT GETS INCLUDED:
+    The generator prioritizes content by relevance:
+    1. High-risk bugs (always shown — most important to not reintroduce)
+    2. Decisions (architectural choices the AI must respect)
+    3. High-churn files (AI should be extra careful there)
+    4. Key components (gives AI a map of what exists and where)
+
+    Content is trimmed to stay under config.output.max_context_tokens
+    so it doesn't eat too much of the AI's context window budget.
+
+TOKEN ESTIMATION:
+    We estimate tokens as len(text) / 4, which is a rough approximation
+    for English/code text. Not exact, but close enough for our purpose.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from memex.config import MemexConfig
+from memex.memory.store import MemoryStore
+from memex.memory.models import Decision, Bug, Component
+
+
+class ClaudeMdGenerator:
+    """
+    Generates a CLAUDE.md file from the current memory store contents.
+
+    Usage:
+        gen = ClaudeMdGenerator(store=store, config=config)
+        content = gen.generate(project_root=Path("."))
+        Path("CLAUDE.md").write_text(content)
+    """
+
+    def __init__(self, store: MemoryStore, config: MemexConfig):
+        self.store = store
+        self.config = config
+
+    def generate(self, project_root: Path) -> str:
+        """
+        Build the full CLAUDE.md content string.
+
+        Sections are added in priority order. We stop adding sections
+        once we'd exceed max_context_tokens.
+
+        Args:
+            project_root: Used to detect the project name from folder name.
+
+        Returns:
+            Complete CLAUDE.md content as a string.
+        """
+        project_name = project_root.name
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+        # Fetch all records from the memory store
+        decisions = [r for r in self.store.get_all(kind="decision") if isinstance(r, Decision)]
+        bugs = [r for r in self.store.get_all(kind="bug") if isinstance(r, Bug)]
+        components = [r for r in self.store.get_all(kind="component") if isinstance(r, Component)]
+
+        # Sort bugs by risk level: high → medium → low
+        risk_order = {"high": 0, "medium": 1, "low": 2}
+        bugs.sort(key=lambda b: risk_order.get(b.recurrence_risk, 1))
+
+        # Sort components by change_frequency (high churn first)
+        components.sort(key=lambda c: c.change_frequency, reverse=True)
+
+        # Build sections
+        sections = []
+
+        # ── Header ────────────────────────────────────────────────────────
+        sections.append(_header(project_name, now))
+
+        # ── High-risk bugs (always include these) ─────────────────────────
+        high_risk = [b for b in bugs if b.recurrence_risk == "high"]
+        if high_risk:
+            sections.append(_bugs_section(high_risk, label="⚠️ Known recurring bugs — do NOT reintroduce"))
+
+        # ── Decisions ─────────────────────────────────────────────────────
+        if decisions:
+            sections.append(_decisions_section(decisions))
+
+        # ── Medium/low risk bugs ──────────────────────────────────────────
+        other_bugs = [b for b in bugs if b.recurrence_risk != "high"]
+        if other_bugs:
+            sections.append(_bugs_section(other_bugs, label="Past bugs (for reference)"))
+
+        # ── Key components ────────────────────────────────────────────────
+        if components:
+            sections.append(_components_section(components[:15]))  # Cap at 15
+
+        # ── Footer ────────────────────────────────────────────────────────
+        sections.append(_footer())
+
+        # Join all sections
+        full_content = "\n\n".join(s for s in sections if s)
+
+        # Trim to token budget if needed
+        max_chars = self.config.output.max_context_tokens * 4  # rough estimate
+        if len(full_content) > max_chars:
+            full_content = full_content[:max_chars]
+            full_content += "\n\n*[Context trimmed to fit token limit — run `memex scan` to optimize]*"
+
+        return full_content
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Section renderers — each returns a markdown string
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _header(project_name: str, timestamp: str) -> str:
+    return f"""\
+# Project Memory: {project_name}
+> Generated by [memex](https://github.com/tooba-farooq627/memex) — {timestamp}
+> Feed this file to your AI assistant before asking questions about this project.\
+"""
+
+
+def _decisions_section(decisions: list[Decision]) -> str:
+    lines = ["## Architectural decisions\n"]
+    lines.append("*These choices were made deliberately. Respect them unless you have a good reason to revisit.*\n")
+
+    for d in decisions:
+        # Title as a bold bullet
+        lines.append(f"- **{d.title}**")
+
+        if d.rationale:
+            lines.append(f"  - *Why:* {d.rationale}")
+
+        if d.alternatives:
+            lines.append(f"  - *Rejected alternatives:* {', '.join(d.alternatives)}")
+
+        if d.files:
+            lines.append(f"  - *See:* `{'`, `'.join(d.files[:3])}`")
+
+        lines.append("")  # Blank line between entries
+
+    return "\n".join(lines)
+
+
+def _bugs_section(bugs: list[Bug], label: str) -> str:
+    lines = [f"## {label}\n"]
+
+    for b in bugs:
+        risk_badge = {"high": "🔴 HIGH", "medium": "🟡 MEDIUM", "low": "🟢 LOW"}.get(
+            b.recurrence_risk, "🟡 MEDIUM"
+        )
+        lines.append(f"- **{b.title}** `{risk_badge}`")
+
+        if b.root_cause:
+            lines.append(f"  - *Root cause:* {b.root_cause}")
+
+        if b.fix_summary:
+            # Truncate long commit messages
+            summary = b.fix_summary[:200].split("\n")[0]
+            lines.append(f"  - *Fix applied:* {summary}")
+
+        if b.files_affected:
+            lines.append(f"  - *In files:* `{'`, `'.join(b.files_affected[:3])}`")
+
+        if b.commit_fixed:
+            lines.append(f"  - *Fixed in commit:* `{b.commit_fixed}`")
+
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def _components_section(components: list[Component]) -> str:
+    lines = ["## Key components\n"]
+
+    for c in components:
+        churn_note = f" *(high churn: {c.change_frequency} recent commits)*" if c.change_frequency > 10 else ""
+        lines.append(f"- **`{c.name}`** ({c.kind}) in `{c.file_path}`{churn_note}")
+
+        if c.description:
+            lines.append(f"  {c.description}")
+
+        if c.dependencies:
+            lines.append(f"  - *Depends on:* {', '.join(c.dependencies[:5])}")
+
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def _footer() -> str:
+    return """\
+---
+*This file is auto-generated by memex. Edit your source files or add `@memex:` annotations to update it.*
+*Run `memex scan` to regenerate manually.*"""

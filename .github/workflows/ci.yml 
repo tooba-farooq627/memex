@@ -1,0 +1,42 @@
+# .github/workflows/ci.yml
+# Runs on every push and pull request.
+# Lints with ruff and runs the full test suite.
+
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -e ".[dev]"
+
+      - name: Lint with ruff
+        run: ruff check memex/ tests/
+
+      - name: Run unit tests with coverage
+        run: pytest tests/unit/ --cov=memex --cov-report=xml -v
+
+      - name: Run integration tests
+        run: pytest tests/integration/ -v
+        # Integration tests don't need API keys because LLMs are mocked
